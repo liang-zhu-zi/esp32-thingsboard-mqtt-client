@@ -20,7 +20,8 @@
 #include "freertos/semphr.h"
 #include "sys/queue.h"
 #include "esp_err.h"
-
+#include <inttypes.h>
+#include "esp_app_format.h" 
 // #include "tbc_utils.h"
 #include "tbc_transport_config.h"
 #include "tbc_transport_storage.h"

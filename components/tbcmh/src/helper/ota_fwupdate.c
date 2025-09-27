@@ -91,197 +91,257 @@ static void ____fwupdate_reset(void)
 
 void *ota_fwupdate_init(void)
 {
-    // TODO: division F/W or S/W !!!!
-    _fwupdate.configured_partition = esp_ota_get_boot_partition();
-    _fwupdate.running_partition = esp_ota_get_running_partition();
-    ////_fwupdate.runnning_app_was_first_boot = false;
-    _fwupdate.update_partition = esp_ota_get_next_update_partition(NULL);
-    _fwupdate.update_handle = 0;
-    _fwupdate.size = 0;
+    // TODO: split handling for firmware vs software if needed
+    _fwupdate.configured_partition   = esp_ota_get_boot_partition();
+    _fwupdate.running_partition      = esp_ota_get_running_partition();
+    _fwupdate.update_partition       = esp_ota_get_next_update_partition(NULL);
+    _fwupdate.update_handle          = 0;
+    _fwupdate.size                   = 0;
     _fwupdate.image_header_was_checked = false;
 
-    // check F/W OTA
+    // Check OTA state of the running image
     esp_ota_img_states_t ota_state;
-    if (_fwupdate.running_partition && 
-        //_fwupdate.running_partition->type == ESP_PARTITION_TYPE_APP &&
-        //_fwupdate.running_partition->subtype != ESP_PARTITION_SUBTYPE_APP_FACTORY &&
+    if (_fwupdate.running_partition &&
         (esp_ota_get_state_partition(_fwupdate.running_partition, &ota_state) == ESP_OK))
     {
         if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
-            ////_fwupdate.runnning_app_was_first_boot = true;
-
-            // run diagnostic function ...
-            bool diagnostic_is_ok = ____fwupdate_diagnostic();
-            if (diagnostic_is_ok) {
-                ESP_LOGI(TAG, "Diagnostics completed successfully! Continuing execution ...");
+            // Run device diagnostics before confirming the image
+            bool diagnostic_ok = ____fwupdate_diagnostic();
+            if (diagnostic_ok) {
+                ESP_LOGI(TAG, "Diagnostics completed successfully; continuing execution.");
                 esp_ota_mark_app_valid_cancel_rollback();
             } else {
-                ESP_LOGE(TAG, "Diagnostics failed! Start rollback to the previous version ...");
+                ESP_LOGE(TAG, "Diagnostics failed; rolling back to the previous version...");
                 esp_ota_mark_app_invalid_rollback_and_reboot();
             }
         }
     }
 
+    // Warn if configured boot partition differs from the running one
     if (_fwupdate.configured_partition != _fwupdate.running_partition) {
-        ESP_LOGW(TAG, "Configured OTA boot partition at offset 0x%08x, but running from offset 0x%08x",
-                 _fwupdate.configured_partition->address, _fwupdate.running_partition->address);
-        ESP_LOGW(TAG, "(This can happen if either the OTA boot data or preferred boot image become corrupted somehow.)");
+        if (_fwupdate.configured_partition && _fwupdate.running_partition) {
+            ESP_LOGW(TAG,
+                     "Configured OTA boot partition at offset 0x%08x, "
+                     "but running from offset 0x%08x",
+                     (unsigned int)_fwupdate.configured_partition->address,
+                     (unsigned int)_fwupdate.running_partition->address);
+        } else {
+            ESP_LOGW(TAG, "Configured/running partition mismatch (one of them is NULL).");
+        }
+        ESP_LOGW(TAG,
+                 "This can happen if OTA boot data or the preferred boot image became corrupted.");
     }
 
-    // check current version with last invalid partition
+    // Log current running image info
     if (_fwupdate.running_partition) {
         esp_app_desc_t running_app_info;
         if (esp_ota_get_partition_description(_fwupdate.running_partition, &running_app_info) == ESP_OK) {
-            ESP_LOGI(TAG, "Current running F/W version: %s", running_app_info.version);
+            ESP_LOGI(TAG, "Current running FW version: %s", running_app_info.version);
         }
-        ESP_LOGI(TAG, "Running partition type %d subtype %d (offset 0x%08x)",
-                _fwupdate.running_partition->type, _fwupdate.running_partition->subtype, _fwupdate.running_partition->address);
+        ESP_LOGI(TAG, "Running partition type %u subtype %u (offset 0x%08x)",
+                 (unsigned int)_fwupdate.running_partition->type,
+                 (unsigned int)_fwupdate.running_partition->subtype,
+                 (unsigned int)_fwupdate.running_partition->address);
     }
 
+    // Validate update partition
     if (_fwupdate.update_partition == NULL) {
-        ESP_LOGW(TAG, "_fwupdate.update_partition is NULL! Don't executive F/W update!");
+        ESP_LOGW(TAG, "Update partition is NULL. Skipping firmware update.");
         return NULL;
     }
-    ESP_LOGI(TAG, "Update partition type %d subtype %d (offset 0x%08x)",
-            _fwupdate.update_partition->type, _fwupdate.update_partition->subtype, _fwupdate.update_partition->address);
+
+    ESP_LOGI(TAG, "Update partition type %u subtype %u (offset 0x%08x)",
+             (unsigned int)_fwupdate.update_partition->type,
+             (unsigned int)_fwupdate.update_partition->subtype,
+             (unsigned int)_fwupdate.update_partition->address);
 
     return &_fwupdate;
 }
 
-
 //Don't call TBCMH API in the callback!
 //return 1 on negotiate successful(next to F/W OTA), -1/ESP_FAIL on negotiate failure, 0/ESP_OK on already updated!
 tbc_err_t ota_fwupdate_negotiate(void *context_xw,
-        const char * current_fw_title, const char* current_fw_version,
-        const char *fw_title, const char *fw_version, uint32_t fw_size,
-        const char *fw_checksum, const char *fw_checksum_algorithm,
-        char *fw_error, int error_size)
+                                 const char *current_fw_title,  const char *current_fw_version,
+                                 const char *fw_title,          const char *fw_version, uint32_t fw_size,
+                                 const char *fw_checksum,       const char *fw_checksum_algorithm,
+                                 char *fw_error, int error_size)
 {
-    // TODO: division F/W or S/W !!!!
-    ESP_LOGI(TAG, "Receving F/W shared attributes: fw_title=%s, fw_version=%s, fw_size=%u, fw_checksum=%s, fw_checksum_algorithm=%s",
-        fw_title, fw_version, fw_size, fw_checksum, fw_checksum_algorithm);
+    (void)context_xw; // unused
 
-    //check fw_title != current_fw_title
-    if (strcmp(fw_title, current_fw_title)!=0) {
-    
-        ESP_LOGI(TAG, "New F/W titile(%s) is not equal to current F/W title(%s)", fw_title, current_fw_title);
-        snprintf(fw_error, error_size, "New F/W titile(%s) is not equal to current F/W title(%s)", fw_title, current_fw_title);
+    // Log received attributes
+    ESP_LOGI(TAG,
+             "Receiving FW shared attributes: fw_title=%s, fw_version=%s, fw_size=%" PRIu32
+             ", fw_checksum=%s, fw_checksum_algorithm=%s",
+             fw_title ? fw_title : "(null)",
+             fw_version ? fw_version : "(null)",
+             fw_size,
+             fw_checksum ? fw_checksum : "(null)",
+             fw_checksum_algorithm ? fw_checksum_algorithm : "(null)");
+
+    // Basic input validation
+    if (!current_fw_title || !current_fw_version || !fw_title || !fw_version || !fw_error) {
+        if (fw_error && error_size > 0) {
+            snprintf(fw_error, error_size, "Invalid input (null pointer).");
+        }
         return ESP_FAIL;
     }
-    
-    //check fw_version == current_fw_version
-    if (strcmp(fw_version, current_fw_version)==0) {
-        ESP_LOGI(TAG, "New F/W version(%s) is equal to current F/W version(%s)", fw_version, current_fw_version);
-        snprintf(fw_error, error_size, "New F/W version(%s) is equal to current F/W version(%s)", fw_version, current_fw_version);
-        return ESP_OK; // It MUST return 0/ESP_OK on F/W already updated!
+
+    // Title must match
+    if (strcmp(fw_title, current_fw_title) != 0) {
+        ESP_LOGI(TAG, "New FW title (%s) is not equal to current FW title (%s)", fw_title, current_fw_title);
+        snprintf(fw_error, error_size, "New FW title (%s) is not equal to current FW title (%s)",
+                 fw_title, current_fw_title);
+        return ESP_FAIL;
     }
 
-    // check fw_size > update.size
+    // Same version -> already updated
+    if (strcmp(fw_version, current_fw_version) == 0) {
+        ESP_LOGI(TAG, "New FW version (%s) equals current FW version (%s)", fw_version, current_fw_version);
+        snprintf(fw_error, error_size, "FW is already up to date (%s).", fw_version);
+        return ESP_OK; // MUST return ESP_OK when already updated
+    }
+
+    // Check size against update partition
     if (_fwupdate.update_partition) {
-        if (fw_size > _fwupdate.update_partition->size) {
-            ESP_LOGI(TAG, "New F/W size(%u) is bigger than update partition size(%d)",
-                        fw_size, _fwupdate.update_partition->size);
-            snprintf(fw_error, error_size, "New F/W size(%u) is bigger than update partition size(%d)", 
-                        fw_size, _fwupdate.update_partition->size);
+        if ((size_t)fw_size > _fwupdate.update_partition->size) {
+            ESP_LOGI(TAG,
+                     "New FW size (%" PRIu32 ") is larger than update partition size (%" PRIu32 ")",
+                     fw_size, (uint32_t)_fwupdate.update_partition->size);
+            snprintf(fw_error, error_size,
+                     "New FW size (%" PRIu32 ") is larger than update partition size (%" PRIu32 ")",
+                     fw_size, (uint32_t)_fwupdate.update_partition->size);
             return ESP_FAIL;
         }
+    } else {
+        ESP_LOGW(TAG, "Update partition is NULL; cannot proceed with FW OTA.");
+        snprintf(fw_error, error_size, "Update partition is NULL.");
+        return ESP_FAIL;
     }
 
-    return 1; //return 1 on negotiate successful(next to F/W OTA)
+    return 1; // proceed with FW OTA
 }
 
 //Don't call TBCMH API in the callback!
 //return 0/ESP_OK on successful, -1/ESP_FAIL on failure
 tbc_err_t ota_fwupdate_write(void *context_xw,
-                const void *fw_data, uint32_t data_read, //uint32_t request_id, uint32_t chunk_id,
-                char *fw_error, int error_size)
+                             const void *fw_data, uint32_t data_read, /* uint32_t request_id, uint32_t chunk_id, */
+                             char *fw_error, int error_size)
 {
-    // TODO: division F/W or S/W !!!!
-    //esp_ota_verify_chip_id(handle->ota_upgrade_buf)??
+    (void)context_xw; // unused
 
     esp_err_t err;
 
-    ESP_LOGI(TAG, "Receving F/W response: fw_data=%p, data_read=%u", // request_id=%u, chunk_id=%u,
-        fw_data, data_read); //request_id, chunk_id,
+    ESP_LOGI(TAG,
+             "Receiving FW chunk: fw_data=%p, data_read=%" PRIu32,
+             fw_data, data_read);
 
-    // if (data_read < 0) {
-    //     ESP_LOGE(TAG, "Error: F/W data read error! data_read(%u)<0.", data_read); // request_id=%d, chunk_id=%d , request_id, chunk_id
-    //     snprintf(fw_error, error_size, "Error: F/W data read error! data_read(%u)<0", data_read);
-    //     return ESP_FAIL;
-    // } else 
     if (data_read == 0) {
-        //no code. continue f/w update.
-        return ESP_OK;
-    } else if (data_read > 0) {
-        if (_fwupdate.image_header_was_checked == false) {
-            esp_app_desc_t new_app_info;
-            if (data_read < sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t)) {
-                ESP_LOGE(TAG, "received package is not fit len");
-                //esp_ota_abort(_fwupdate.update_handle);
-                snprintf(fw_error, error_size, "received package is not fit len");
-                return ESP_FAIL;
-            } else {
-                // check current version with downloading
-                const char *fw_data_ = fw_data;
-                memcpy(&new_app_info, &fw_data_[sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t)], sizeof(esp_app_desc_t));
-                ESP_LOGI(TAG, "New firmware version: %s", new_app_info.version);
-
-                esp_app_desc_t running_app_info;
-                if (esp_ota_get_partition_description(_fwupdate.running_partition, &running_app_info) == ESP_OK) {
-                    ESP_LOGI(TAG, "Running firmware version: %s", running_app_info.version);
-                }
-
-                const esp_partition_t* last_invalid_app = esp_ota_get_last_invalid_partition();
-                esp_app_desc_t invalid_app_info;
-                if (esp_ota_get_partition_description(last_invalid_app, &invalid_app_info) == ESP_OK) {
-                    ESP_LOGI(TAG, "Last invalid firmware version: %s", invalid_app_info.version);
-                }
-
-                // check current version with last invalid partition
-                if (last_invalid_app != NULL) {
-                    if (memcmp(invalid_app_info.version, new_app_info.version, sizeof(new_app_info.version)) == 0) {
-                        ESP_LOGW(TAG, "New version is the same as invalid version.");
-                        ESP_LOGW(TAG, "Previously, there was an attempt to launch the firmware with %s version, but it failed.", invalid_app_info.version);
-                        ESP_LOGW(TAG, "The firmware has been rolled back to the previous version.");
-                        snprintf(fw_error, error_size, "New version is the same as invalid version.");
-                        return ESP_FAIL;
-                    }
-                }
-#ifndef CONFIG_EXAMPLE_SKIP_VERSION_CHECK
-                if (memcmp(new_app_info.version, running_app_info.version, sizeof(new_app_info.version)) == 0) {
-                    ESP_LOGW(TAG, "Current running version is the same as a new. We will not continue the update.");
-                    snprintf(fw_error, error_size, "Current running version is the same as a new. We will not continue the update.");
-                    return ESP_FAIL;
-                }
-#endif
-
-                _fwupdate.image_header_was_checked = true;
-
-                err = esp_ota_begin(_fwupdate.update_partition, OTA_WITH_SEQUENTIAL_WRITES, &_fwupdate.update_handle);
-                if (err != ESP_OK) {
-                    ESP_LOGE(TAG, "esp_ota_begin failed (%s)", esp_err_to_name(err));
-                    //esp_ota_abort(_fwupdate.update_handle);
-                    snprintf(fw_error, error_size, "esp_ota_begin failed (%s)", esp_err_to_name(err));
-                    return ESP_FAIL;
-                }
-                ESP_LOGI(TAG, "esp_ota_begin succeeded");
-            } 
-        }
-
-        err = esp_ota_write(_fwupdate.update_handle, (const void *)fw_data, data_read);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "write F/W data failure!");
-            //esp_ota_abort(_fwupdate.update_handle);
-            snprintf(fw_error, error_size, "write F/W data failure!");
-            return ESP_FAIL;
-        }
-        _fwupdate.size += data_read;
-        ESP_LOGD(TAG, "Written image length +%d", _fwupdate.size);
+        // No payload in this call; continue OTA.
         return ESP_OK;
     }
 
+    if (!_fwupdate.image_header_was_checked) {
+        // Need enough bytes to contain the headers + app description.
+        const size_t need = sizeof(esp_image_header_t)
+                          + sizeof(esp_image_segment_header_t)
+                          + sizeof(esp_app_desc_t);
+        if (data_read < need) {
+            ESP_LOGE(TAG, "Received packet too small: have=%" PRIu32 ", need=%zu",
+                     data_read, need);
+            if (fw_error && error_size > 0) {
+                snprintf(fw_error, error_size, "Packet too small: have=%" PRIu32 ", need=%zu",
+                         data_read, need);
+            }
+            return ESP_FAIL;
+        }
+
+        // Parse app description from the incoming buffer
+        esp_app_desc_t new_app_info;
+        const uint8_t *buf = (const uint8_t *)fw_data;
+        memcpy(&new_app_info,
+               &buf[sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t)],
+               sizeof(new_app_info));
+        ESP_LOGI(TAG, "New firmware version: %s", new_app_info.version);
+
+        // Log running version (if available)
+        esp_app_desc_t running_app_info;
+        if (_fwupdate.running_partition &&
+            esp_ota_get_partition_description(_fwupdate.running_partition, &running_app_info) == ESP_OK) {
+            ESP_LOGI(TAG, "Running firmware version: %s", running_app_info.version);
+        }
+
+        // Log last invalid version (if any)
+        const esp_partition_t *last_invalid_app = esp_ota_get_last_invalid_partition();
+        if (last_invalid_app) {
+            esp_app_desc_t invalid_app_info;
+            if (esp_ota_get_partition_description(last_invalid_app, &invalid_app_info) == ESP_OK) {
+                ESP_LOGI(TAG, "Last invalid firmware version: %s", invalid_app_info.version);
+
+                // Reject if the new version matches the last invalid one
+                if (memcmp(invalid_app_info.version, new_app_info.version,
+                           sizeof(new_app_info.version)) == 0) {
+                    ESP_LOGW(TAG, "New version equals the last invalid version; refusing to continue.");
+                    if (fw_error && error_size > 0) {
+                        snprintf(fw_error, error_size, "New version equals last invalid version: %s",
+                                 invalid_app_info.version);
+                    }
+                    return ESP_FAIL;
+                }
+            }
+        }
+
+    #ifndef CONFIG_EXAMPLE_SKIP_VERSION_CHECK
+        // Optional: stop if new version equals the current running version
+        if (_fwupdate.running_partition &&
+            esp_ota_get_partition_description(_fwupdate.running_partition, &running_app_info) == ESP_OK &&
+            memcmp(new_app_info.version, running_app_info.version, sizeof(new_app_info.version)) == 0) {
+            ESP_LOGW(TAG, "New version equals running version; skipping update.");
+            if (fw_error && error_size > 0) {
+                snprintf(fw_error, error_size, "New version equals running version: %s",
+                         running_app_info.version);
+            }
+            return ESP_FAIL;
+        }
+    #endif
+
+        // Begin OTA on the update partition
+        if (_fwupdate.update_partition == NULL) {
+            ESP_LOGE(TAG, "Update partition is NULL.");
+            if (fw_error && error_size > 0) {
+                snprintf(fw_error, error_size, "Update partition is NULL.");
+            }
+            return ESP_FAIL;
+        }
+
+        err = esp_ota_begin(_fwupdate.update_partition, OTA_WITH_SEQUENTIAL_WRITES, &_fwupdate.update_handle);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "esp_ota_begin failed (%s)", esp_err_to_name(err));
+            if (fw_error && error_size > 0) {
+                snprintf(fw_error, error_size, "esp_ota_begin failed (%s)", esp_err_to_name(err));
+            }
+            return ESP_FAIL;
+        }
+        _fwupdate.image_header_was_checked = true;
+        ESP_LOGI(TAG, "esp_ota_begin succeeded");
+    }
+
+    // Write payload chunk
+    err = esp_ota_write(_fwupdate.update_handle, fw_data, (size_t)data_read);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_write failed (%s)", esp_err_to_name(err));
+        if (fw_error && error_size > 0) {
+            snprintf(fw_error, error_size, "esp_ota_write failed (%s)", esp_err_to_name(err));
+        }
+        return ESP_FAIL;
+    }
+
+    _fwupdate.size += data_read;
+    ESP_LOGD(TAG, "Written image length total=%u (+%" PRIu32 ")",
+             (unsigned int)_fwupdate.size, data_read);
+
     return ESP_OK;
 }
+
 
 //Don't call TBCMH API in the callback!
 //return 0/ESP_OK on successful, -1/ESP_FAIL on failure
@@ -322,7 +382,7 @@ tbc_err_t ota_fwupdate_end(void *context_xw,
 void ota_fwupdate_abort(void *context_xw)//,        uint32_t request_id, uint32_t chunk_id/*current chunk_id*/
 {
     // TODO: division F/W or S/W !!!!
-    ESP_LOGI(TAG, "F/W update failure & abort"); //: request_id=%u, chunk_id=%u", request_id, chunk_id
+    ESP_LOGI(TAG, "F/W update failure & abort"); //: request_id=%" PRIx32 ", chunk_id=%" PRIx32 "", request_id, chunk_id
 
     if (_fwupdate.update_handle) {
         esp_ota_abort(_fwupdate.update_handle);

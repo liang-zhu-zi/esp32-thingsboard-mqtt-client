@@ -81,7 +81,7 @@ void tb_clientrpc_publish_local_time_send(tbcmh_handle_t client)
 void tb_clientrpc_get_current_time_on_response(tbcmh_handle_t client, void *context,
                               const char *method, const tbcmh_rpc_results_t *results) //uint32_t request_id,
 {
-    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%u,, request_id
+    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%x,, request_id
 
     // set local time
     _print_localtime();
@@ -102,7 +102,7 @@ void tb_clientrpc_get_current_time_on_response(tbcmh_handle_t client, void *cont
 void tb_clientrpc_get_current_time_on_timeout(tbcmh_handle_t client, void *context, 
                              const char *method) //uint32_t request_id,
 {
-    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%u,, request_id
+    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%x,, request_id
 }
 void tb_clientrpc_get_current_time_send(tbcmh_handle_t client)
 {
@@ -122,13 +122,13 @@ void tb_clientrpc_get_current_time_send(tbcmh_handle_t client)
 void tb_clientrpc_loopback_on_response(tbcmh_handle_t client, void *context,
                               const char *method, const tbcmh_rpc_results_t *results) //uint32_t request_id, 
 {
-    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%u, request_id
+    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%x, request_id
     // print response!
 }
 void tb_clientrpc_loopback_on_timeout(tbcmh_handle_t client, void *context,
                              const char *method) //uint32_t request_id, 
 {
-    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%u,, request_id
+    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%x,, request_id
 }
 void tb_clientrpc_loopback_send(tbcmh_handle_t client)
 {
@@ -152,12 +152,12 @@ void tb_clientrpc_loopback_send(tbcmh_handle_t client)
 void tb_clientrpc_not_implemented_twoway_on_response(tbcmh_handle_t client, void *context,
                               const char *method, const tbcmh_rpc_results_t *results) //uint32_t request_id,
 {
-    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%u,, request_id
+    ESP_LOGI(TAG, "Client-side RPC response: method=%s", method); // request_id=%x,, request_id
 }
 void tb_clientrpc_not_implemented_twoway_on_timeout(tbcmh_handle_t client, void *context,
                              const char *method) //uint32_t request_id,
 {
-    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%u, , request_id
+    ESP_LOGI(TAG, "Client-side RPC timeout: method=%s", method); // request_id=%x, , request_id
 }
 void tb_clientrpc_not_implemented_twoway_send(tbcmh_handle_t client)
 {

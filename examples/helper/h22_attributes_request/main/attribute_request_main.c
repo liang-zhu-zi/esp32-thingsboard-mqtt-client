@@ -30,7 +30,7 @@ void tb_attributesrequest_on_response(tbcmh_handle_t client,
                              const cJSON *client_attributes,
                              const cJSON *shared_attributes) //, uint32_t request_id
 {
-    ESP_LOGI(TAG, "Receiving response of the attributes request!"); //request_id=%u, request_id
+    ESP_LOGI(TAG, "Receiving response of the attributes request!"); //request_id=%x, request_id
 
     if (client_attributes) {
         char *pack = cJSON_PrintUnformatted(client_attributes); //cJSON_Print()
@@ -51,7 +51,7 @@ void tb_attributesrequest_on_response(tbcmh_handle_t client,
 // return -1/ESP_FAIL on failure
 void tb_attributesrequest_on_timeout(tbcmh_handle_t client, void *context) //, uint32_t request_id
 {
-    ESP_LOGI(TAG, "Timeout of the attributes request!"); // request_id=%u, request_id
+    ESP_LOGI(TAG, "Timeout of the attributes request!"); // request_id=%x, request_id
 }
 
 void tb_attributesrequest_send(tbcmh_handle_t client)

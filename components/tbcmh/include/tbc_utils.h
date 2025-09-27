@@ -19,7 +19,8 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-
+#include <inttypes.h>
+#include "esp_app_format.h" 
 #include "esp_log.h"
 
 #ifdef __cplusplus

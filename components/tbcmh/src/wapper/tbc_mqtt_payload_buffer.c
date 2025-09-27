@@ -170,7 +170,7 @@ static bool _tbcm_payload_buffer_is_completion(tbcm_payload_buffer_t *buffer)
     return true;
 }
 
-void tbcm_payload_buffer_pocess(tbcm_payload_buffer_t *buffer, esp_mqtt_event_handle_t src_event,
+void tbcm_payload_buffer_process(tbcm_payload_buffer_t *buffer, esp_mqtt_event_handle_t src_event,
                         void *client, tbcm_payload_buffer_on_process_t on_payload_process)
 {
     // 0: if parameter is invalid, then return.

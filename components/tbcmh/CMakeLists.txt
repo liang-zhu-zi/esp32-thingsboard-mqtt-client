@@ -34,6 +34,7 @@ set(srcs "src/transport/tbc_transport_config.c"
 idf_component_register(SRCS ${srcs}
                 INCLUDE_DIRS ${includes}
                 PRIV_INCLUDE_DIRS ${priv_includes}
-                REQUIRES ${requires} )
+                REQUIRES ${requires}
+                PRIV_REQUIRES http_parser)
 
                 #PRIV_REQUIRES ${priv_requires} 

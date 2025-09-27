@@ -15,16 +15,15 @@
 // This file is called by tbc_mqtt_helper.c/.h.
 
 #include <string.h>
-
 #include "esp_err.h"
-
+#include <time.h>
 #include "tbc_mqtt_helper_internal.h"
 
 const static char *TAG = "clientrpc";
 
 /*!< Initialize clientrpc_t */
 static clientrpc_t *_clientrpc_create(tbcmh_handle_t client, uint32_t request_id,
-                                         const char *method, ////tbcmh_rpc_params_t *params,
+                                         const char *method,
                                          void *context,
                                          tbcmh_clientrpc_on_response_t on_response,
                                          tbcmh_clientrpc_on_timeout_t on_timeout)
@@ -301,7 +300,7 @@ void _tbcmh_clientrpc_on_data(tbcmh_handle_t client, uint32_t request_id, const 
      // xSemaphoreGiveRecursive(client->_lock);
 
      if (!clientrpc) {
-          TBC_LOGW("Unable to find client-rpc:%u! %s()", request_id, __FUNCTION__);
+          TBC_LOGW("Unable to find client-rpc:%" PRIx32 "! %s()", request_id, __FUNCTION__);
           return;
      }
 

@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
-
+#include <time.h>
 /* using uri parser */
 #include "http_parser.h"
 
@@ -166,7 +166,7 @@ bool tbcmh_connect(tbcmh_handle_t client, const tbc_transport_config_t* config,
     // uint64_t last_check_timestamp;
     
     // connect
-    TBC_LOGI("connecting to %s://%s:%d ...",
+    TBC_LOGI("connecting to %s://%s:%" PRIx32 " ...",
                 config->address.schema, config->address.host, config->address.port);
     bool result = false;
     // if (client->is_running_in_mqtt_task) {
@@ -332,7 +332,7 @@ void tbcmh_disconnect(tbcmh_handle_t client)
           return;
      }
 
-     TBC_LOGI("disconnecting from %s://%s:%d ...", client->config.address.schema,
+     TBC_LOGI("disconnecting from %s://%s:%" PRIx32 "...", client->config.address.schema,
                 client->config.address.host, client->config.address.port);
      // empty msg queue
      while (tbcmh_has_events(client)) {

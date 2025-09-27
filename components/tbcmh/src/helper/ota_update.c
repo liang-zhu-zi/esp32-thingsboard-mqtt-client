@@ -17,8 +17,9 @@
 
 #include <string.h>
 #include <unistd.h>
-
-#include "esp32/rom/crc.h"
+#include <time.h>
+#include <inttypes.h>
+#include "esp_rom_crc.h"
 #include "esp_err.h"
 
 #include "tbc_mqtt_helper_internal.h"
@@ -340,32 +341,42 @@ static bool _otaupdate_checksum_verification(otaupdate_t *otaupdate)
 {
     TBC_CHECK_PTR_WITH_RETURN_VALUE(otaupdate, false);
 
-    // TODO: support multi-ALG! 
+    // TODO: Support multiple algorithms
 
-    //received all f/w or s/w
+    // Convert the stored checksum to big-endian (byte swap)
     char checksum_str[20] = {0};
-    uint32_t checksum_int = otaupdate->state.checksum;
-    uint32_t a, b, c, d;
-    a = (checksum_int & 0xFF000000) >> 24;
-    b = (checksum_int & 0x00FF0000) >> 16;
-    c = (checksum_int & 0x0000FF00) >> 8;
-    d = (checksum_int & 0x000000FF) >> 0;
-    checksum_int = (d<<24) | (c<<16) | (b<<8) | a;
-    sprintf(checksum_str, "%x", checksum_int);
+    uint32_t checksum = otaupdate->state.checksum;
 
-    uint32_t ota_checksum = 0;
-    if (otaupdate->attribute.ota_checksum) {
-        sscanf(otaupdate->attribute.ota_checksum, "%x", &ota_checksum);
+    uint32_t a = (checksum & 0xFF000000u) >> 24;
+    uint32_t b = (checksum & 0x00FF0000u) >> 16;
+    uint32_t c = (checksum & 0x0000FF00u) >> 8;
+    uint32_t d = (checksum & 0x000000FFu);
+    checksum = (d << 24) | (c << 16) | (b << 8) | a;
+
+    // Render checksum as 8-digit hex string
+    (void)snprintf(checksum_str, sizeof(checksum_str), "%08" PRIx32, checksum);
+
+    // Parse the expected checksum string (accepts "0x..." or plain hex/dec)
+    uint32_t expected = 0;
+    const char *expected_str = otaupdate->attribute.ota_checksum;
+    if (expected_str && *expected_str) {
+        expected = (uint32_t)strtoul(expected_str, NULL, 0);
+        // Alternatively, strict hex only:
+        // (void)sscanf(expected_str, "%" SCNx32, &expected);
     }
-    
-    // CRC32 verify checksum
-    //if (strcmp(checksum, otaupdate->attribute.ota_checksum)==0) {
-    if (checksum_int == ota_checksum) {
+
+    // CRC32 verification
+    if (checksum == expected) {
         return true;
     } else {
-        TBC_LOGW("checksum(%s, %#x) is NOT equal to otaupdate->attribute.ota_checksum(%s, %#x)!", 
-            checksum_str, checksum_int, 
-            otaupdate->attribute.ota_checksum, ota_checksum);
+        // Portable logging with PRI macros
+        TBC_LOGW("Checksum mismatch: calculated(%s, 0x%08" PRIx32 ") vs expected(%s, 0x%08" PRIx32 ")",
+                 checksum_str, checksum,
+                 expected_str ? expected_str : "(null)", expected);
+        // If you prefer %x, cast to unsigned int:
+        // TBC_LOGW("Checksum mismatch: calculated(%s, %#x) vs expected(%s, %#x)",
+        //          checksum_str, (unsigned int)checksum,
+        //          expected_str ? expected_str : "(null)", (unsigned int)expected);
         return false;
     }
 }
@@ -486,7 +497,7 @@ static tbc_err_t _otaupdate_chunk_request(otaupdate_t *otaupdate, bool isFirstCh
     } else {
         chunk_size = otaupdate->config.chunk_size;
     }
-    sprintf(payload, "%u", chunk_size);
+    sprintf(payload, PRIx32, chunk_size);
 
     // Send msg to server
     uint32_t request_id;
@@ -509,7 +520,7 @@ static tbc_err_t _otaupdate_chunk_request(otaupdate_t *otaupdate, bool isFirstCh
                           payload, //chunk_size
                           1/*qos*/, 0/*retain*/);
     if (msg_id<0){
-        TBC_LOGW("Request OTA chunk(%u) failure! request_id=%u, msg_id=%d %s()",
+        TBC_LOGW("Request OTA chunk(%" PRIx32 ") failure! request_id=%" PRIx32 ", msg_id=%d %s()",
             otaupdate->state.chunk_id, request_id, msg_id, __FUNCTION__);
     }
     // First OTA request
@@ -533,12 +544,12 @@ static tbc_err_t _otaupdate_do_write(otaupdate_t *otaupdate, uint32_t chunk_id,
         return -1; //code error
     }
     if (chunk_id != otaupdate->state.chunk_id) {
-        TBC_LOGE("chunk_id(%u) is not equal to otaupdate->state.chunk_id(%u)!", chunk_id, otaupdate->state.chunk_id);
+        TBC_LOGE("chunk_id(%" PRIx32 ") is not equal to otaupdate->state.chunk_id(%" PRIx32 ")!", chunk_id, otaupdate->state.chunk_id);
         strncpy(ota_error, "Chunk ID is error!", error_size);
         return -1; //chunk_id error
     }
     if (!ota_data || !data_size) {
-        TBC_LOGE("ota_data(%p) or data_size(%u) is error!", ota_data, data_size);
+        TBC_LOGE("ota_data(%p) or data_size(%" PRIx32 ") is error!", ota_data, data_size);
         strncpy(ota_error, "OTA data is empty!", error_size);
         return -1; //ota_data is empty
     }
@@ -555,7 +566,7 @@ static tbc_err_t _otaupdate_do_write(otaupdate_t *otaupdate, uint32_t chunk_id,
     otaupdate->state.chunk_id++; //next chunk id
     otaupdate->state.received_len += data_size;
     // TODO: support multi-ALG! 
-    otaupdate->state.checksum = crc32_le(otaupdate->state.checksum, (uint8_t const*)ota_data, (uint32_t)data_size); //crc32_be(...)
+    otaupdate->state.checksum = esp_rom_crc32_le(otaupdate->state.checksum, (uint8_t const*)ota_data, (uint32_t)data_size); //crc32_be(...)
     return 0;
 }
 
@@ -996,7 +1007,7 @@ void _tbcmh_otaupdate_on_chunk_data(tbcmh_handle_t client,
      if (!otaupdate) {
           // Give semaphore
           // xSemaphoreGiveRecursive(client->_lock);
-          TBC_LOGW("Unable to find otaupdate:%u! %s()", request_id, __FUNCTION__);
+          TBC_LOGW("Unable to find otaupdate %" PRIx32 "! %s()", request_id, __FUNCTION__);
           return;
      }
 
